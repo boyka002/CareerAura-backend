@@ -16,6 +16,7 @@ import { PortfoliosModule } from './portfolios/portfolios.module';
 import { JobsModule } from './jobs/jobs.module';
 import { BillingModule } from './billing/billing.module';
 import { AdminModule } from './admin/admin.module';
+import { FeedbackModule } from './feedback/feedback.module';
 
 @Module({
   imports: [
@@ -54,8 +55,9 @@ import { AdminModule } from './admin/admin.module';
     JobsModule,
     BillingModule,
     AdminModule,
+    FeedbackModule,
   ],
   controllers: [AppController],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }

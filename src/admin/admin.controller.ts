@@ -8,6 +8,7 @@ import {
   UseGuards,
   ClassSerializerInterceptor,
   UseInterceptors,
+  Req,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
@@ -16,20 +17,54 @@ import {
   BlockUserDto,
   AdminUserResponseDto,
   AnalyticsResponseDto,
+  AdminLoginDto,
+  AdminLoginResponseDto,
+  AdminStatsResponseDto,
+  SystemHealthResponseDto,
+  SystemLogDto,
 } from './dto/admin.dto';
-import { FirebaseAuthGuard } from '../shared/guards/firebase-auth.guard';
 import { AdminGuard } from './guards/admin.guard';
-import { ApiResponseDto } from '../shared/dto/common.dto';
+import { ApiResponseDto, PaginationDto } from '../shared/dto/common.dto';
+import { AdminAuthService } from './admin-auth.service';
 
 @ApiTags('Admin')
 @Controller('admin')
-@UseGuards(FirebaseAuthGuard, AdminGuard)
-@ApiBearerAuth('firebase-auth')
 @UseInterceptors(ClassSerializerInterceptor)
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly adminAuthService: AdminAuthService,
+  ) {}
+
+  @Post('auth/login')
+  @ApiOperation({ summary: 'Admin login' })
+  @ApiResponse({ status: 200, description: 'Admin logged in successfully', type: AdminLoginResponseDto })
+  async login(
+    @Body() loginDto: AdminLoginDto,
+  ): Promise<ApiResponseDto<AdminLoginResponseDto>> {
+    const result = await this.adminAuthService.login(loginDto.username, loginDto.password);
+    return {
+      success: true,
+      message: 'Admin logged in successfully',
+      data: result,
+    };
+  }
+
+  @Get('profile')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get admin profile' })
+  async getProfile(@Req() req: any): Promise<ApiResponseDto<{ username: string }>> {
+    return {
+      success: true,
+      message: 'Admin profile retrieved successfully',
+      data: { username: req.admin.username },
+    };
+  }
 
   @Get('users')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Get all users (Admin only)' })
   @ApiResponse({
     status: 200,
@@ -72,6 +107,8 @@ export class AdminController {
   }
 
   @Get('users/:id')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Get user details (Admin only)' })
   @ApiResponse({
     status: 200,
@@ -88,6 +125,8 @@ export class AdminController {
   }
 
   @Post('users/:id/block')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Block a user (Admin only)' })
   @ApiResponse({
     status: 200,
@@ -112,6 +151,8 @@ export class AdminController {
   }
 
   @Post('users/:id/unblock')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Unblock a user (Admin only)' })
   @ApiResponse({
     status: 200,
@@ -133,6 +174,8 @@ export class AdminController {
   }
 
   @Get('analytics')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Get platform analytics (Admin only)' })
   @ApiResponse({
     status: 200,
@@ -149,19 +192,63 @@ export class AdminController {
     };
   }
 
-  @Get('health')
-  @ApiOperation({ summary: 'Get system health status (Admin only)' })
-  @ApiResponse({
-    status: 200,
-    description: 'System health retrieved successfully',
-  })
-  async getSystemHealth(): Promise<ApiResponseDto<any>> {
-    const health = await this.adminService.getSystemHealth();
+  @Get('stats')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get admin dashboard stats' })
+  async getStats(): Promise<ApiResponseDto<AdminStatsResponseDto>> {
+    const stats = await this.adminService.getAdminStats();
+    return {
+      success: true,
+      message: 'Admin stats retrieved successfully',
+      data: stats,
+    };
+  }
 
+  @Get('system-health')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get system health status (Admin only)' })
+  async getSystemHealth(): Promise<ApiResponseDto<SystemHealthResponseDto>> {
+    const health = await this.adminService.getSystemHealth();
     return {
       success: true,
       message: 'System health retrieved successfully',
       data: health,
+    };
+  }
+
+  @Get('health')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Legacy system health endpoint' })
+  async getLegacyHealth(): Promise<ApiResponseDto<SystemHealthResponseDto>> {
+    const health = await this.adminService.getSystemHealth();
+    return {
+      success: true,
+      message: 'System health retrieved successfully',
+      data: health,
+    };
+  }
+
+  @Get('logs')
+  @UseGuards(AdminGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get recent system logs (Admin only)' })
+  async getLogs(
+    @Query() query: PaginationDto,
+  ): Promise<ApiResponseDto<SystemLogDto[]>> {
+    const result = await this.adminService.getSystemLogs(query.page, query.limit);
+    return {
+      success: true,
+      message: 'System logs retrieved successfully',
+      data: result.logs,
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total: result.total,
+        totalPages: Math.ceil(result.total / query.getLimit()),
+      },
     };
   }
 }

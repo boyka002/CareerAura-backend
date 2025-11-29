@@ -30,6 +30,24 @@ export class BlockUserDto {
   reason: string;
 }
 
+export class AdminLoginDto {
+  @ApiProperty()
+  @IsString()
+  username: string;
+
+  @ApiProperty()
+  @IsString()
+  password: string;
+}
+
+export class AdminLoginResponseDto {
+  @ApiProperty()
+  token: string;
+
+  @ApiProperty()
+  expiresIn: string;
+}
+
 export class AdminUserResponseDto {
   @ApiProperty()
   _id: string;
@@ -123,4 +141,87 @@ export class AnalyticsResponseDto {
     interviewsCompleted: number;
     portfoliosCreated: number;
   };
+}
+
+export class AdminStatsResponseDto {
+  @ApiProperty()
+  totalUsers: number;
+
+  @ApiProperty()
+  newUsersToday: number;
+
+  @ApiProperty()
+  monthlyRevenue: number;
+
+  @ApiProperty()
+  revenueGrowth: number;
+
+  @ApiProperty()
+  activeSubscriptions: number;
+
+  @ApiProperty()
+  subscriptionGrowth: number;
+
+  @ApiProperty()
+  apiRequests24h: number;
+
+  @ApiProperty()
+  apiGrowth: number;
+}
+
+export class SystemHealthMetricDto {
+  @ApiProperty()
+  status: string;
+
+  @ApiProperty({ required: false })
+  responseTime?: number;
+
+  @ApiProperty({ required: false })
+  usage?: number;
+
+  @ApiProperty({ required: false })
+  errorRate?: number;
+
+  @ApiProperty({ required: false })
+  details?: Record<string, any>;
+}
+
+export class SystemHealthResponseDto {
+  @ApiProperty()
+  status: 'healthy' | 'warning' | 'critical';
+
+  @ApiProperty({ type: SystemHealthMetricDto })
+  database: SystemHealthMetricDto;
+
+  @ApiProperty({ type: SystemHealthMetricDto })
+  redis: SystemHealthMetricDto;
+
+  @ApiProperty({ type: SystemHealthMetricDto })
+  storage: SystemHealthMetricDto;
+
+  @ApiProperty({ type: SystemHealthMetricDto })
+  api: SystemHealthMetricDto;
+
+  @ApiProperty()
+  checkedAt: Date;
+}
+
+export class SystemLogDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  level: 'info' | 'warning' | 'error';
+
+  @ApiProperty()
+  message: string;
+
+  @ApiProperty()
+  source: string;
+
+  @ApiProperty()
+  timestamp: Date;
+
+  @ApiProperty({ required: false, type: Object })
+  metadata?: Record<string, any>;
 }

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { Resume, ResumeDocument } from '../resumes/schemas/resume.schema';
 import { Interview, InterviewDocument } from '../interviews/schemas/interview.schema';
@@ -8,6 +8,7 @@ import { Portfolio, PortfolioDocument } from '../portfolios/schemas/portfolio.sc
 import { Job, JobDocument } from '../jobs/schemas/job.schema';
 import { Payment, PaymentDocument } from '../billing/schemas/payment.schema';
 import { UsersService } from '../users/users.service';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class AdminService {
@@ -19,6 +20,7 @@ export class AdminService {
     @InjectModel(Job.name) private jobModel: Model<JobDocument>,
     @InjectModel(Payment.name) private paymentModel: Model<PaymentDocument>,
     private usersService: UsersService,
+    private readonly configService: ConfigService,
   ) {}
 
   async getAllUsers(
@@ -78,6 +80,103 @@ export class AdminService {
     return this.usersService.unblockUser(userId);
   }
 
+  async getAdminStats(): Promise<{
+    totalUsers: number;
+    newUsersToday: number;
+    monthlyRevenue: number;
+    revenueGrowth: number;
+    activeSubscriptions: number;
+    subscriptionGrowth: number;
+    apiRequests24h: number;
+    apiGrowth: number;
+  }> {
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    const last24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const previous24Start = new Date(last24Hours.getTime() - 24 * 60 * 60 * 1000);
+
+    const [
+      totalUsers,
+      newUsersToday,
+      premiumUsers,
+      monthlyRevenueAgg,
+      lastMonthRevenueAgg,
+      premiumThisMonth,
+      premiumLastMonth,
+      resumesToday,
+      resumesPrevious,
+      interviewsToday,
+      interviewsPrevious,
+      portfoliosToday,
+      portfoliosPrevious,
+      jobsToday,
+      jobsPrevious,
+      paymentsToday,
+      paymentsPrevious,
+    ] = await Promise.all([
+      this.userModel.countDocuments(),
+      this.userModel.countDocuments({ createdAt: { $gte: startOfDay } }),
+      this.userModel.countDocuments({ tier: 'premium' }),
+      this.paymentModel.aggregate([
+        { $match: { status: 'PAID', createdAt: { $gte: startOfMonth } } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]),
+      this.paymentModel.aggregate([
+        { $match: { status: 'PAID', createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth } } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]),
+      this.userModel.countDocuments({ tier: 'premium', createdAt: { $gte: startOfMonth } }),
+      this.userModel.countDocuments({
+        tier: 'premium',
+        createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth },
+      }),
+      this.resumeModel.countDocuments({ createdAt: { $gte: last24Hours } }),
+      this.resumeModel.countDocuments({ createdAt: { $gte: previous24Start, $lt: last24Hours } }),
+      this.interviewModel.countDocuments({ createdAt: { $gte: last24Hours } }),
+      this.interviewModel.countDocuments({ createdAt: { $gte: previous24Start, $lt: last24Hours } }),
+      this.portfolioModel.countDocuments({ createdAt: { $gte: last24Hours } }),
+      this.portfolioModel.countDocuments({ createdAt: { $gte: previous24Start, $lt: last24Hours } }),
+      this.jobModel.countDocuments({ createdAt: { $gte: last24Hours } }),
+      this.jobModel.countDocuments({ createdAt: { $gte: previous24Start, $lt: last24Hours } }),
+      this.paymentModel.countDocuments({ createdAt: { $gte: last24Hours } }),
+      this.paymentModel.countDocuments({ createdAt: { $gte: previous24Start, $lt: last24Hours } }),
+    ]);
+
+    const monthlyRevenue = monthlyRevenueAgg[0]?.total || 0;
+    const lastRevenue = lastMonthRevenueAgg[0]?.total || 0;
+    const apiRequests24h = resumesToday + interviewsToday + portfoliosToday + jobsToday + paymentsToday;
+    const apiRequestsPrev = resumesPrevious + interviewsPrevious + portfoliosPrevious + jobsPrevious + paymentsPrevious;
+
+    const revenueGrowth =
+      lastRevenue > 0 ? ((monthlyRevenue - lastRevenue) / lastRevenue) * 100 : monthlyRevenue > 0 ? 100 : 0;
+    const subscriptionGrowth =
+      premiumLastMonth > 0
+        ? ((premiumThisMonth - premiumLastMonth) / premiumLastMonth) * 100
+        : premiumThisMonth > 0
+          ? 100
+          : 0;
+    const apiGrowth =
+      apiRequestsPrev > 0
+        ? ((apiRequests24h - apiRequestsPrev) / apiRequestsPrev) * 100
+        : apiRequests24h > 0
+          ? 100
+          : 0;
+
+    return {
+      totalUsers,
+      newUsersToday,
+      monthlyRevenue: Math.round((monthlyRevenue / 100) * 100) / 100,
+      revenueGrowth: Math.round(revenueGrowth * 100) / 100,
+      activeSubscriptions: premiumUsers,
+      subscriptionGrowth: Math.round(subscriptionGrowth * 100) / 100,
+      apiRequests24h,
+      apiGrowth: Math.round(apiGrowth * 100) / 100,
+    };
+  }
+
   async getAnalytics(): Promise<any> {
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -112,13 +211,13 @@ export class AdminService {
 
       // Revenue calculations
       this.paymentModel.aggregate([
-        { $match: { status: 'succeeded' } },
+        { $match: { status: 'PAID' } },
         { $group: { _id: null, total: { $sum: '$amount' } } },
       ]),
       this.paymentModel.aggregate([
         { 
           $match: { 
-            status: 'succeeded',
+            status: 'PAID',
             createdAt: { $gte: startOfMonth }
           }
         },
@@ -201,17 +300,23 @@ export class AdminService {
   }
 
   async getUserDetails(userId: string): Promise<any> {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new Error('Invalid user id');
+    }
+
     const user = await this.userModel.findById(userId);
     if (!user) {
       throw new Error('User not found');
     }
 
+    const userObjectId = new Types.ObjectId(userId);
+
     const [resumeCount, interviewCount, portfolioCount, jobCount, paymentCount] = await Promise.all([
-      this.resumeModel.countDocuments({ userId }),
-      this.interviewModel.countDocuments({ userId }),
-      this.portfolioModel.countDocuments({ userId }),
-      this.jobModel.countDocuments({ userId }),
-      this.paymentModel.countDocuments({ userId }),
+      this.resumeModel.countDocuments({ userId: userObjectId }),
+      this.interviewModel.countDocuments({ userId: userObjectId }),
+      this.portfolioModel.countDocuments({ userId: userObjectId }),
+      this.jobModel.countDocuments({ userId: userObjectId }),
+      this.paymentModel.countDocuments({ userId: userObjectId }),
     ]);
 
     return {
@@ -226,27 +331,159 @@ export class AdminService {
     };
   }
 
-  async getSystemHealth(): Promise<any> {
-    // Basic system health check
-    const [
-      dbConnection,
-      totalCollections,
-      avgResponseTime,
-    ] = await Promise.all([
+  async getSystemHealth(): Promise<{
+    status: 'healthy' | 'warning' | 'critical';
+    database: { status: string; responseTime: number };
+    redis: { status: string; responseTime: number };
+    storage: { status: string; usage: number; details: Record<string, any> };
+    api: { status: string; responseTime: number; errorRate: number };
+    checkedAt: Date;
+  }> {
+    const [dbConnection, avgResponseTime] = await Promise.all([
       this.userModel.db.db?.admin().ping(),
-      this.userModel.db.db?.listCollections().toArray(),
       this.measureResponseTime(),
     ]);
 
+    const dbStatus = dbConnection?.ok === 1 ? 'connected' : 'disconnected';
+    const bucket = this.configService.get<string>('aws.s3Bucket');
+    const storageStatus = bucket ? 'available' : 'unavailable';
+
+    let overallStatus: 'healthy' | 'warning' | 'critical' = 'healthy';
+    if (dbStatus === 'disconnected') {
+      overallStatus = 'critical';
+    } else if (storageStatus === 'unavailable') {
+      overallStatus = 'warning';
+    }
+
     return {
+      status: overallStatus,
       database: {
-        status: dbConnection.ok === 1 ? 'healthy' : 'unhealthy',
-        collections: totalCollections.length,
+        status: dbStatus,
+        responseTime: avgResponseTime,
       },
-      performance: {
-        avgResponseTime: `${avgResponseTime}ms`,
+      redis: {
+        status: 'disconnected',
+        responseTime: 0,
       },
-      timestamp: new Date(),
+      storage: {
+        status: storageStatus,
+        usage: 0,
+        details: {
+          bucket,
+        },
+      },
+      api: {
+        status: 'operational',
+        responseTime: avgResponseTime,
+        errorRate: 0,
+      },
+      checkedAt: new Date(),
+    };
+  }
+
+  async getSystemLogs(
+    page: number = 1,
+    limit: number = 50,
+  ): Promise<{ logs: Array<any>; total: number }> {
+    const fetchLimit = Math.min(limit * 3, 150);
+    const skip = (page - 1) * limit;
+
+    const [resumes, interviews, payments, jobs] = await Promise.all([
+      this.resumeModel
+        .find()
+        .sort({ createdAt: -1 })
+        .limit(fetchLimit)
+        .lean(),
+      this.interviewModel
+        .find()
+        .sort({ createdAt: -1 })
+        .limit(fetchLimit)
+        .lean(),
+      this.paymentModel
+        .find()
+        .sort({ createdAt: -1 })
+        .limit(fetchLimit)
+        .lean(),
+      this.jobModel
+        .find()
+        .sort({ createdAt: -1 })
+        .limit(fetchLimit)
+        .lean(),
+    ]);
+
+    const logs = [
+      ...resumes.map((resume) => ({
+        id: `resume-${resume._id}`,
+        level: resume.status === 'failed' ? 'error' : 'info',
+        message: resume.status === 'failed' ? 'Resume analysis failed' : 'Resume processed',
+        source: 'ResumeService',
+        timestamp: resume.updatedAt || resume.createdAt || new Date(),
+        metadata: {
+          userId: resume.userId?.toString(),
+          status: resume.status,
+          fileName: resume.fileName,
+        },
+      })),
+      ...interviews.map((interview) => ({
+        id: `interview-${interview._id}`,
+        level: interview.status === 'completed' ? 'info' : 'warning',
+        message:
+          interview.status === 'completed'
+            ? 'Interview session completed'
+            : 'Interview session updated',
+        source: 'InterviewService',
+        timestamp: interview.updatedAt || interview.createdAt || new Date(),
+        metadata: {
+          userId: interview.userId?.toString(),
+          jobRole: interview.jobRole,
+          difficulty: interview.difficulty,
+          status: interview.status,
+        },
+      })),
+      ...payments.map((payment) => ({
+        id: `payment-${payment._id}`,
+        level: payment.status === 'FAILED' ? 'error' : 'info',
+        message:
+          payment.status === 'FAILED'
+            ? 'Payment failed'
+            : payment.status === 'PAID'
+              ? 'Payment processed successfully'
+              : `Payment status: ${payment.status}`,
+        source: 'BillingService',
+        timestamp: payment.updatedAt || payment.createdAt || new Date(),
+        metadata: {
+          userId: payment.userId?.toString(),
+          amount: payment.amount,
+          status: payment.status,
+          plan: payment.plan,
+        },
+      })),
+      ...jobs.map((job) => ({
+        id: `job-${job._id}`,
+        level: job.status === 'rejected' ? 'warning' : 'info',
+        message: `Job application ${job.status}`,
+        source: 'JobTracker',
+        timestamp: job.updatedAt || job.createdAt || new Date(),
+        metadata: {
+          userId: job.userId?.toString(),
+          title: job.title,
+          company: job.company,
+          status: job.status,
+        },
+      })),
+    ];
+
+    logs.sort(
+      (a, b) =>
+        new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    );
+
+    const total = logs.length;
+    const paginated = logs.slice(skip, skip + limit);
+
+    return {
+      logs: paginated,
+      total,
     };
   }
 

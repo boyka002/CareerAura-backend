@@ -172,7 +172,7 @@ Generate ${technicalCount + behavioralCount} questions total:`;
       let jsonText = text.trim();
 
       // Remove markdown code fences
-      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/,'');
+      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/, '');
 
       // Remove any leading/trailing whitespace
       jsonText = jsonText.trim();
@@ -267,7 +267,7 @@ Be fair but constructive. Provide specific, actionable feedback.`;
 
       // Clean up the response text more thoroughly
       let jsonText = text.trim();
-      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/,'');
+      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/, '');
       jsonText = jsonText.trim();
 
       // Find the JSON object boundaries
@@ -358,7 +358,7 @@ Be constructive and specific.`;
 
       // Clean up the response text more thoroughly
       let jsonText = text.trim();
-      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/,'');
+      jsonText = jsonText.replace(/^```(?:json)?/i, '').replace(/```$/, '');
       jsonText = jsonText.trim();
 
       // Find the JSON object boundaries
@@ -899,7 +899,7 @@ Return enhanced JSON now:`;
       // Clean up response
       const jsonText = text.trim()
         .replace(/^```(?:json)?/i, '')
-        .replace(/```$/,'')
+        .replace(/```$/, '')
         .trim();
 
       const enhancedContent = JSON.parse(jsonText);

@@ -17,12 +17,12 @@ import { ApiResponseDto } from '../shared/dto/common.dto';
 @Controller('auth')
 @UseInterceptors(ClassSerializerInterceptor)
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(private readonly authService: AuthService) { }
 
   @Post('sync')
   @UseGuards(FirebaseAuthGuard)
   @ApiBearerAuth('firebase-auth')
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Sync user with Firebase authentication',
     description: 'Creates a new user profile or updates existing user login time'
   })
@@ -38,7 +38,7 @@ export class AuthController {
   async syncUser(
     @User() user: AuthenticatedUser,
     @Body() syncUserDto: SyncUserDto,
-  ): Promise<ApiResponseDto<AuthResponseDto>> {
+  ): Promise<AuthResponseDto> {
     const { user: syncedUser, isNewUser } = await this.authService.syncUser(
       user.uid,
       user.email,
@@ -52,10 +52,6 @@ export class AuthController {
       isNewUser,
     };
 
-    return {
-      success: true,
-      message: isNewUser ? 'User created successfully' : 'User synced successfully',
-      data: response,
-    };
+    return response;
   }
 }

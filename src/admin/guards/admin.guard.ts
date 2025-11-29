@@ -2,35 +2,26 @@ import {
   Injectable,
   CanActivate,
   ExecutionContext,
-  ForbiddenException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { AdminAuthService } from '../admin-auth.service';
 
 @Injectable()
 export class AdminGuard implements CanActivate {
-  private readonly adminEmails: string[];
+  constructor(private readonly adminAuthService: AdminAuthService) {}
 
-  constructor(private configService: ConfigService) {
-    // TODO: Move admin emails to environment variables
-    this.adminEmails = [
-      'admin@careeraura.com',
-      'support@careeraura.com',
-      // Add more admin emails as needed
-    ];
-  }
-
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const user = request.user;
+    const authHeader = request.headers.authorization;
 
-    if (!user || !user.email) {
-      throw new ForbiddenException('Access denied: User not authenticated');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Missing admin authorization token');
     }
 
-    if (!this.adminEmails.includes(user.email)) {
-      throw new ForbiddenException('Access denied: Admin privileges required');
-    }
+    const token = authHeader.substring(7);
 
+    const admin = await this.adminAuthService.verifyToken(token);
+    request.admin = admin;
     return true;
   }
 }
